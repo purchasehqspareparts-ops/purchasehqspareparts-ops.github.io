@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Автопилот FBO — план поставок по одной кнопке</title>
+<meta name="description" content="Робот собирает план поставок FBO на Ozon: рекомендации, остатки, коробки по нормам, заявки через API. Вы только нажимаете кнопку.">
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#ffffff; --ink:#14181f; --muted:#5b6472;
+    --tg:#2aabee; --tg-dark:#0e1621; --tg-bubble:#182533; --tg-ink:#e8edf2;
+    --accent:#1f9d55; --line:#e4e8ee; --radius:18px;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+  header{padding:18px 0;border-bottom:1px solid var(--line);background:#fff;position:sticky;top:0;z-index:10}
+  .nav{display:flex;align-items:center;justify-content:space-between}
+  .logo{font-weight:800;font-size:18px;letter-spacing:-.2px}
+  .logo span{color:var(--tg)}
+  .nav a.cta-small{background:var(--ink);color:#fff;text-decoration:none;padding:9px 16px;border-radius:10px;font-size:14px;font-weight:600}
+
+  .hero{display:grid;grid-template-columns:1.15fr .85fr;gap:48px;align-items:center;padding:64px 0 48px}
+  .hero>*{min-width:0}
+  .badge{display:inline-block;background:#e7f6ff;color:#0b76b7;font-size:13px;font-weight:700;padding:5px 12px;border-radius:999px;margin-bottom:18px}
+  h1{font-size:clamp(30px,4.4vw,46px);line-height:1.12;letter-spacing:-1px;margin-bottom:18px}
+  .sub{font-size:18px;color:var(--muted);max-width:560px;margin-bottom:26px}
+  .hero-cta{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+  .btn-primary{background:var(--tg);color:#fff;text-decoration:none;font-weight:700;padding:14px 26px;border-radius:12px;font-size:16px;box-shadow:0 6px 18px rgba(42,171,238,.35)}
+  .btn-ghost{border:1.5px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600;padding:13px 22px;border-radius:12px;font-size:15px;background:#fff}
+  .proof{margin-top:22px;font-size:14px;color:var(--muted)}
+  .proof b{color:var(--ink)}
+
+  /* телефон с демо */
+  .phone{width:min(330px,100%);margin:0 auto;background:#0b0f14;border-radius:38px;padding:12px;box-shadow:0 30px 60px rgba(10,20,40,.25)}
+  .screen{background:var(--tg-dark);border-radius:28px;overflow:hidden;position:relative;height:560px}
+  .chatbar{background:#17212b;padding:14px 16px;color:#fff;font-weight:700;font-size:14px;display:flex;align-items:center;gap:10px}
+  .chatbar .dot{width:9px;height:9px;border-radius:50%;background:#31c453;box-shadow:0 0 8px #31c453}
+  .chat{padding:14px 12px;height:calc(100% - 50px);overflow:hidden;position:relative;display:flex;flex-direction:column;gap:8px}
+  .msg{background:var(--tg-bubble);color:var(--tg-ink);border-radius:12px 12px 12px 4px;padding:10px 12px;font-size:13.5px;max-width:92%;opacity:0;transform:translateY(8px);transition:opacity .35s,transform .35s}
+  .msg.show{opacity:1;transform:none}
+  .msg b{color:#fff}
+  .msg .time{display:block;text-align:right;font-size:10.5px;color:#7d8b99;margin-top:4px}
+  .city-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .chip{border:1px solid #2e4a63;color:#cfe6f5;border-radius:8px;padding:5px 9px;font-size:12px;opacity:0;transform:translateY(6px);transition:.3s}
+  .chip.show{opacity:1;transform:none}
+  .bigbtn{margin-top:8px;background:var(--tg);color:#fff;border-radius:10px;text-align:center;padding:10px;font-weight:700;font-size:13.5px;position:relative;opacity:0;transform:translateY(6px);transition:.3s;cursor:pointer}
+  .bigbtn.show{opacity:1;transform:none}
+  .bigbtn.pressed{transform:scale(.96);background:#1d8fd0}
+  .status{margin-top:6px;font-size:12.5px;color:#9fb3c8;opacity:0;transition:.3s}
+  .status.show{opacity:1}
+  .status .ok{color:#4ad06a;font-weight:600}
+  .cursor{position:absolute;width:20px;height:20px;border-radius:50%;background:rgba(255,255,255,.95);box-shadow:0 0 0 5px rgba(255,255,255,.25),0 4px 10px rgba(0,0,0,.4);opacity:0;transition:left .8s cubic-bezier(.5,0,.3,1),top .8s cubic-bezier(.5,0,.3,1),opacity .3s;z-index:5;pointer-events:none}
+  .cursor::after{content:"";position:absolute;left:7px;top:7px;width:6px;height:6px;border-radius:50%;background:#333}
+  .typing{display:inline-flex;gap:4px;padding:10px 14px;background:var(--tg-bubble);border-radius:12px 12px 12px 4px;width:fit-content;opacity:0;transition:.3s}
+  .typing.show{opacity:1}
+  .typing i{width:6px;height:6px;border-radius:50%;background:#5d7488;animation:blink 1s infinite}
+  .typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
+  @keyframes blink{0%,100%{opacity:.3}50%{opacity:1}}
+
+  section{padding:56px 0}
+  .sec-title{font-size:30px;letter-spacing:-.5px;margin-bottom:8px}
+  .sec-sub{color:var(--muted);margin-bottom:34px;max-width:640px}
+
+  .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+  .step{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px 18px}
+  .step .n{width:34px;height:34px;border-radius:10px;background:#e7f6ff;color:#0b76b7;font-weight:800;display:flex;align-items:center;justify-content:center;margin-bottom:12px}
+  .step h3{font-size:15.5px;margin-bottom:6px}
+  .step p{font-size:13.5px;color:var(--muted)}
+
+  .benefits{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+  .benefit{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:24px;display:flex;gap:16px}
+  .benefit .ic{font-size:26px;line-height:1.2}
+  .benefit h3{font-size:16px;margin-bottom:4px}
+  .benefit p{font-size:14px;color:var(--muted)}
+
+  .pricing{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .price{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:26px 22px;text-align:center}
+  .price.hot{border:2px solid var(--tg);position:relative}
+  .price .lbl{font-size:13px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.6px}
+  .price .val{font-size:34px;font-weight:800;margin:10px 0 2px;letter-spacing:-1px}
+  .price .per{font-size:13px;color:var(--muted)}
+  .price p{font-size:13.5px;color:var(--muted);margin-top:12px}
+  .hot-tag{position:absolute;top:-12px;left:50%;transform:translateX(-50%);background:var(--tg);color:#fff;font-size:11.5px;font-weight:700;padding:4px 12px;border-radius:999px}
+
+  .fit{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .fit .col{border-radius:var(--radius);padding:24px;border:1px solid var(--line);background:#fff}
+  .fit .col.no{background:#fff6f5;border-color:#ffd9d4}
+  .fit h3{margin-bottom:10px;font-size:16px}
+  .fit ul{list-style:none}
+  .fit li{font-size:14px;padding:6px 0 6px 26px;position:relative;color:#333c48}
+  .fit .yes li::before{content:"✓";position:absolute;left:0;color:var(--accent);font-weight:800}
+  .fit .no li::before{content:"✕";position:absolute;left:0;color:#d64541;font-weight:800}
+
+  .faq details{background:#fff;border:1px solid var(--line);border-radius:14px;margin-bottom:10px}
+  .faq summary{cursor:pointer;padding:18px 20px;font-weight:700;font-size:15.5px;list-style:none}
+  .faq summary::after{content:"+";float:right;color:var(--muted);font-size:20px}
+  .faq details[open] summary::after{content:"–"}
+  .faq .a{padding:0 20px 18px;color:var(--muted);font-size:14.5px}
+
+  .final{background:var(--tg-dark);border-radius:24px;padding:54px 30px;text-align:center;color:#fff;margin-bottom:56px}
+  .final h2{font-size:32px;letter-spacing:-.5px;margin-bottom:12px}
+  .final p{color:#9fb3c8;max-width:520px;margin:0 auto 26px}
+  .btn-final{background:var(--tg);color:#fff;text-decoration:none;font-weight:700;padding:15px 30px;border-radius:12px;font-size:16px;display:inline-block;box-shadow:0 8px 24px rgba(42,171,238,.4)}
+  .final small{display:block;margin-top:16px;color:#6d7f92;font-size:13px}
+
+  footer{border-top:1px solid var(--line);padding:26px 0 40px;color:var(--muted);font-size:13.5px;text-align:center}
+
+  @media(max-width:900px){
+    .hero{grid-template-columns:1fr;padding-top:40px}
+    .phone{order:-1}
+    .steps{grid-template-columns:repeat(2,1fr)}
+    .pricing{grid-template-columns:1fr}
+    .benefits,.fit{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <div class="logo">Автопилот<span>FBO</span></div>
+    <a class="cta-small" href="mailto:aleksagent-7@yandex.ru?subject=Хочу%20посмотреть%20демо%20Автопилота%20FBO">Посмотреть демо</a>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="hero">
+    <div>
+      <div class="badge">Робот для селлеров Ozon</div>
+      <h1>План поставок FBO собирается сам. Вы нажимаете одну кнопку.</h1>
+      <p class="sub">Раз в неделю робот забирает из вашего кабинета рекомендации Ozon и остатки, считает, что и в каком объёме везти в каждый город, раскладывает по коробкам и присылает готовый план в Telegram. Подтверждаете — и заявки создаются через API сами.</p>
+      <div class="hero-cta">
+        <a class="btn-primary" href="mailto:aleksagent-7@yandex.ru?subject=Хочу%20посмотреть%20демо%20Автопилота%20FBO">Покажу робота за 15 минут</a>
+        <a class="btn-ghost" href="#how">Как это работает</a>
+      </div>
+      <p class="proof">Проверен на боевом кабинете: еженедельные поставки без пропусков.<br>Реальный прогон — <b>24 позиции / 624 шт одной кнопкой</b> вместо таблиц на полдня.</p>
+    </div>
+    <div class="phone">
+      <div class="screen">
+        <div class="chatbar"><span class="dot"></span> Автопилот FBO · бот</div>
+        <div class="chat" id="chat">
+          <div class="typing" id="typing"><i></i><i></i><i></i></div>
+          <div class="msg" id="m1">План поставок на неделю готов: <b>3 города, 48 SKU</b>. Наличие и рекомендации Ozon сверены.<span class="time">10:30</span></div>
+          <div class="msg" id="m2">
+            Нажмите город — или создайте заявки по всем сразу:
+            <div class="city-row">
+              <span class="chip">Воронеж · 624 шт</span>
+              <span class="chip">Казань · 318 шт</span>
+              <span class="chip">Екатеринбург · 205 шт</span>
+            </div>
+            <div class="bigbtn" id="bigbtn">Создать заявки по всем городам</div>
+          </div>
+          <div class="status" id="s1">Создаю заявку: Воронеж…</div>
+          <div class="status" id="s2"><span class="ok">✓</span> Воронеж — заявка №&nbsp;2000078669921</div>
+          <div class="status" id="s3"><span class="ok">✓</span> Казань — заявка №&nbsp;2000078670143</div>
+          <div class="status" id="s4"><span class="ok">✓</span> Екатеринбург — заявка №&nbsp;2000078671229</div>
+          <div class="msg" id="m3">Готово. Зайдите в ЛК и назначьте даты — <b>склад Ozon уже подобрал</b>.<span class="time">10:42</span></div>
+          <div class="cursor" id="cursor"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section id="how">
+  <div class="wrap">
+    <h2 class="sec-title">Как это работает</h2>
+    <p class="sec-sub">Никакого нового интерфейса для изучения. Всё происходит в вашем привычном контуре: API Ozon и Telegram.</p>
+    <div class="steps">
+      <div class="step"><div class="n">1</div><h3>Забирает данные</h3><p>Робот по API забирает рекомендации по пополнению и ваши остатки по складам — вам ничего выгружать не нужно.</p></div>
+      <div class="step"><div class="n">2</div><h3>Считает план</h3><p>Что, в какой объём и в какой город везти. Раскладка по коробкам по нормам упаковки, лимиты, приоритеты городов.</p></div>
+      <div class="step"><div class="n">3</div><h3>Присылает в Telegram</h3><p>План приходит сообщением с кнопками городов. Вы смотрите и жмёте «Создать заявки» — или «Пересобрать».</p></div>
+      <div class="step"><div class="n">4</div><h3>Создаёт заявки</h3><p>Заявки создаются через API Ozon. Склад и дату отгрузки назначает ваш менеджер в ЛК — как привык.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2 class="sec-title">Что вы получаете</h2>
+    <p class="sec-sub">Считаем на нашем боевом контуре — цифры проверены, а не обещаны.</p>
+    <div class="benefits">
+      <div class="benefit"><div class="ic">⏱</div><div><h3>4 часа → 15 минут в неделю</h3><p>Выгрузки, Excel, сверка, коробки — всё это давно делает робот. Вы только подтверждаете план.</p></div></div>
+      <div class="benefit"><div class="ic">📦</div><div><h3>Ноль пропущенных рекомендаций</h3><p>План собирается по всем рекомендациям Ozon, а не по тем, что успели глазами. Меньше потерь от «забыли отгрузить в город».</p></div></div>
+      <div class="benefit"><div class="ic">🛡</div><div><h3>Ноль дублей заявок</h3><p>Робот проверяет: заявка по городу уже есть — новую не создаст, предложит только дозаполнение.</p></div></div>
+      <div class="benefit"><div class="ic">🌙</div><div><h3>Работает, пока вы не работаете</h3><p>Живёт на сервере, крутится по расписанию 24/7. Не зависит от вашего ноутбука и вашего настроения.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2 class="sec-title">Сколько стоит</h2>
+    <p class="sec-sub">Дешевле одного дня менеджера в месяц — при обороте от 300 тыс ₽ это меньше 2% от выручки.</p>
+    <div class="pricing">
+      <div class="price"><div class="lbl">Внедрение</div><div class="val">25 000 ₽</div><div class="per">единоразово</div><p>Подключение к вашему кабинету, ваши нормы упаковки, приоритеты городов, тестовый прогон на реальных данных.</p></div>
+      <div class="price hot"><div class="hot-tag">Первый месяц</div><div class="lbl">Запуск и поддержка</div><div class="val">10 000 ₽</div><p>Мелкие доработки под ваши правила, контроль первых поставок, я на связи.</p></div>
+      <div class="price"><div class="lbl">Далее</div><div class="val">5 000 ₽</div><div class="per">в месяц</div><p>Поддержка, следим за изменениями API Ozon, чиним сами, пока вы спите.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2 class="sec-title">Кому подходит</h2>
+    <p class="sec-sub">Честно — робот не для всех. Лучше вы узнаете себя до созвона, а не после.</p>
+    <div class="fit">
+      <div class="col yes">
+        <h3>✅ Подходит, если вы</h3>
+        <ul>
+          <li>продаёте на FBO от ~50 SKU и в нескольких городах;</li>
+          <li>собираете план поставок руками в Excel раз в неделю;</li>
+          <li>уже пользуетесь рекомендациями Ozon, но не успеваете за ними;</li>
+          <li>хотите отдавать менеджеру готовое, а не «разобраться с выгрузками».</li>
+        </ul>
+      </div>
+      <div class="col no">
+        <h3>✕ Не подходит, если</h3>
+        <ul>
+          <li>работаете только по FBS;</li>
+          <li>SKU меньше двадцати и город один — проще вручную;</li>
+          <li>ищете «искусственный интеллект для всего» — у нас скучный надёжный робот.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2 class="sec-title">Вопросы</h2>
+    <p class="sec-sub">Те, которые задают все до оплаты.</p>
+    <div class="faq">
+      <details>
+        <summary>Это безопасно для моего кабинета?</summary>
+        <div class="a">Робот читает рекомендации и остатки и создаёт заявки только после вашего нажатия кнопки. Склад и дату вы назначаете сами в ЛК. Данные кабинета никуда не передаются — всё работает в вашем контуре.</div>
+      </details>
+      <details>
+        <summary>Что будет, когда Ozon поменяет API?</summary>
+        <div class="a">Ozon меняет API регулярно — это часть нашей работы. Поддержка входит в подписку: чиним сами, обычно в течение суток, без доплат.</div>
+      </details>
+      <details>
+        <summary>Что нужно от меня для запуска?</summary>
+        <div class="a">API-ключи продавца Ozon (Client-ID и ключ — выдаются в ЛК за минуту), ваши нормы упаковки и список городов-приоритетов. Внедрение занимает 3–5 рабочих дней, включая тестовый прогон.</div>
+      </details>
+      <details>
+        <summary>А если робот ошибётся и создаст не те заявки?</summary>
+        <div class="a">Заявки создаются без даты и склада — их назначает человек в ЛК перед отгрузкой. То есть у вас всегда есть точка контроля перед тем, как что-то поедет.</div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<div class="wrap">
+  <div class="final">
+    <h2>Заберите полдня в неделю назад</h2>
+    <p>15 минут созвона: покажу робота вживую на экране, отвечу на вопросы по вашему кабинету. Без оплаты и без обязательств.</p>
+    <a class="btn-final" href="mailto:aleksagent-7@yandex.ru?subject=Хочу%20посмотреть%20демо%20Автопилота%20FBO">Написать и посмотреть демо</a>
+    <small>aleksagent-7@yandex.ru · отвечаю лично, без менеджеров</small>
+  </div>
+</div>
+
+<footer>
+  <div class="wrap">© 2027 ИП Попова Александра Александровна · Автоматизация поставок Ozon<br>Страница демонстрационная: заявки на ней не создаются и данные не собираются.</div>
+</footer>
+
+<script>
+(function(){
+  var chat=document.getElementById('chat');
+  var cursor=document.getElementById('cursor');
+  var ids=['typing','m1','m2','s1','s2','s3','s4','m3'];
+  var chips=document.querySelectorAll('.chip');
+  var bigbtn=document.getElementById('bigbtn');
+  function show(el){el.classList.add('show');}
+  function hide(el){el.classList.remove('show');}
+  function reset(){
+    ids.forEach(function(i){hide(document.getElementById(i));});
+    chips.forEach(function(c){hide(c);});
+    hide(bigbtn);bigbtn.classList.remove('pressed');
+    cursor.style.opacity=0;
+    chat.scrollTop=chat.scrollHeight;
+  }
+  function moveCursorTo(el){
+    var cr=chat.getBoundingClientRect(), r=el.getBoundingClientRect();
+    cursor.style.left=(r.left-cr.left+r.width/2-10)+'px';
+    cursor.style.top=(r.top-cr.top+r.height/2-10)+'px';
+    cursor.style.opacity=1;
+  }
+  function run(){
+    reset();
+    setTimeout(function(){show(document.getElementById('typing'));},600);
+    setTimeout(function(){
+      hide(document.getElementById('typing'));
+      show(document.getElementById('m1'));
+    },2200);
+    setTimeout(function(){show(document.getElementById('m2'));},3000);
+    setTimeout(function(){show(chips[0]);},3300);
+    setTimeout(function(){show(chips[1]);},3550);
+    setTimeout(function(){show(chips[2]);},3800);
+    setTimeout(function(){show(bigbtn);},4200);
+    setTimeout(function(){moveCursorTo(bigbtn);},5000);
+    setTimeout(function(){bigbtn.classList.add('pressed');},6100);
+    setTimeout(function(){show(document.getElementById('s1'));cursor.style.opacity=0;},6600);
+    setTimeout(function(){show(document.getElementById('s2'));},8200);
+    setTimeout(function(){show(document.getElementById('s3'));},9400);
+    setTimeout(function(){show(document.getElementById('s4'));},10600);
+    setTimeout(function(){show(document.getElementById('m3'));},11800);
+    setTimeout(function(){chat.scrollTop=chat.scrollHeight;},11900);
+    setTimeout(run,17000);
+  }
+  if(location.hash==='#shot'){ // финальное состояние без анимации (скриншот/фолбэк)
+    reset();
+    ['m1','m2','s1','s2','s3','s4','m3'].forEach(function(i){show(document.getElementById(i));});
+    chips.forEach(function(c){show(c);});
+    show(bigbtn);
+    return;
+  }
+  run();
+})();
+</script>
+</body>
+</html>
